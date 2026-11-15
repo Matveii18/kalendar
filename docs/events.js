@@ -120,6 +120,54 @@ function slotTime(slot) {
   return { start: (BELLS[p0] || ['00:00'])[0], end: (BELLS[p1] || BELLS[p0] || ['00:00', '00:00'])[1], label: p0 === p1 ? `${p0}` : `${p0}–${p1}` };
 }
 
+// Сколько уроков у меня обычно в этот день недели: номер последнего урока по другим неделям
+// (самый частый), иначе по ручному расписанию. Нужно, чтобы «нет урока» на весь день с сайта
+// (бывает с 1 по последний возможный урок) занимало только мои обычные уроки 1..N.
+function usualLastPeriod(wd, exceptMonday) {
+  const counts = {};
+  for (const w of Store.all('schoolWeeks')) {
+    if (w.monday === exceptMonday) continue;
+    const ymd = addDays(w.monday, wd - 1);
+    if (noSchoolOn(ymd)) continue;
+    const real = buildSlots(w.lessons || []).filter(sl => {
+      if (sl.day !== wd || sl.periods.length > 4) return false; // длинные блоки на весь день не в счёт
+      const p = effectivePick(sl);
+      return p && p !== '-';
+    });
+    if (!real.length) continue;
+    const last = Math.max(...real.flatMap(sl => sl.periods));
+    counts[last] = (counts[last] || 0) + 1;
+  }
+  const best = Object.entries(counts).sort((a, b) => (b[1] - a[1]) || (b[0] - a[0]))[0];
+  if (best) return +best[0];
+  const manual = Store.all('school').filter(x => x.weekday === wd && BELLS[x.lesson]).map(x => x.lesson);
+  return manual.length ? Math.max(...manual) : null;
+}
+
+// Уроки, которые показывать у блока «нет урока»: не дальше моего обычного последнего урока
+function noLessonPeriods(slot, week) {
+  const n = usualLastPeriod(slot.day, week.monday);
+  if (!n || slot.periods[0] > n) return slot.periods;
+  return slot.periods.filter(p => p <= n);
+}
+
+// Когда неделя школы закончилась: конец последнего урока в пятницу (или в последний учебный день недели).
+// После этого в расписании показываем уже следующую неделю.
+function schoolWeekEnd(week) {
+  for (let d = 6; d >= 1; d--) {
+    const ymd = addDays(week.monday, d - 1);
+    const ls = noSchoolOn(ymd) ? [] : autoLessons(week, ymd, false);
+    if (ls.length) return { ymd, hm: ls.map(l => l.end).sort().pop() };
+  }
+  return { ymd: addDays(week.monday, 4), hm: '00:00' };
+}
+
+function schoolWeekOver(week) {
+  const now = instantIn(TZ.DE, new Date());
+  const end = schoolWeekEnd(week);
+  return now.ymd > end.ymd || (now.ymd === end.ymd && now.hm >= end.hm);
+}
+
 function autoLessons(week, ymd, withCancelled) {
   const wd = weekday(ymd);
   const out = [];

@@ -632,7 +632,7 @@ function renderSchool() {
     }
   }
   const today = todayYmd();
-  const weeks = [...Store.all('schoolWeeks')].filter(w => addDays(w.monday, 6) >= today).sort((a, b) => a.monday.localeCompare(b.monday));
+  const weeks = [...Store.all('schoolWeeks')].filter(w => addDays(w.monday, 6) >= today && !schoolWeekOver(w)).sort((a, b) => a.monday.localeCompare(b.monday));
   const auto = weeks.map(autoWeekTable).join('');
   const fmtTime = t => { const x = instantIn(TZ.DE, new Date(t)); return `${fmtShort(x.ymd)} ${x.hm}`; };
   const status = weeks.length
@@ -659,7 +659,9 @@ function renderSchool() {
 function autoWeekTable(w) {
   const slots = buildSlots(w.lessons);
   const days = [1, 2, 3, 4, 5].concat(slots.some(s => s.day === 6) ? [6] : []);
-  const maxP = Math.max(8, ...slots.flatMap(s => s.periods));
+  // У «нет урока» на весь день показываем только мои обычные уроки этого дня (1..N)
+  const shown = new Map(slots.map(s => [s, effectivePick(s) === '-' ? noLessonPeriods(s, w) : s.periods]));
+  const maxP = Math.max(8, ...slots.flatMap(s => shown.get(s)));
   // Перед уроками 3, 5, 7 и 9 перемена: между ними вставляем узкую пустую строку сетки
   const breakBefore = new Set([3, 5, 7, 9]);
   const gridRow = p => p + 1 + [...breakBefore].filter(b => b <= p).length;
@@ -679,7 +681,7 @@ function autoWeekTable(w) {
       : pick ? `<span class="tt-subj">${esc(pick.subject)}</span><span class="tt-t">${esc([pick.teachers.join('/'), pick.room].filter(Boolean).join(' · '))}</span>`
       : `<span class="tt-subj">выбрать</span><span class="tt-t">${esc(s.options.map(o => o.subject).join(' / '))}</span>`;
     const state = pick && pick !== '-' ? (pick.cancelled ? 'cancelled' : pick.changed ? 'changed' : '') : '';
-    const r0 = gridRow(s.periods[0]), r1 = gridRow(s.periods[s.periods.length - 1]);
+    const per = shown.get(s), r0 = gridRow(per[0]), r1 = gridRow(per[per.length - 1]);
     cells += `<button class="tt-cell tt-auto ${multi ? 'multi' : ''} ${multi && !pick ? 'todo' : ''} ${state}" style="grid-column:${col};grid-row:${r0} / span ${r1 - r0 + 1}"
       ${multi ? `data-week="${w.id}" data-slot="${esc(s.key)}"` : ''}>${body}</button>`;
   });
