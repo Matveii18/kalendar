@@ -10,6 +10,8 @@ import json
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -60,7 +62,19 @@ def get(path, referer=None):
         return r.read().decode("cp1252")
 
 
-opener.open(BASE + "/login.php", timeout=30).read()
+# Сайт колледжа иногда минуту-другую не отвечает. Пробуем несколько раз, а если он так и не ответил,
+# завершаемся без ошибки: через 5 минут запуск повторится, и GitHub не шлёт письмо о сбое.
+for attempt in range(3):
+    try:
+        opener.open(BASE + "/login.php", timeout=30).read()
+        break
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        print(f"Сайт колледжа не ответил (попытка {attempt + 1} из 3): {getattr(e, 'reason', e)}", flush=True)
+        if attempt < 2:
+            time.sleep(15)
+else:
+    print("::warning::Сайт колледжа сейчас недоступен, проверка будет при следующем запуске")
+    sys.exit(0)
 form = urllib.parse.urlencode({"schulnummer": school, "benutzername": user, "passwort": password}).encode()
 with opener.open(BASE + "/process.php", data=form, timeout=30) as r:
     r.read()
