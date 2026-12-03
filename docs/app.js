@@ -653,10 +653,13 @@ function renderSchool() {
     <div class="page">
       ${status}
       ${auto}
-      ${weeks.length ? `<details class="manual"><summary>Ручное расписание (на случай, если сайт недоступен)</summary>` : ''}
+      ${weeks.length ? `<details class="manual"${ui.manualOpen ? ' open' : ''}><summary>Ручное расписание (на случай, если сайт недоступен)</summary>` : ''}
       <div class="tt">${head}${rows}</div>
       ${weeks.length ? `</details>` : ''}
     </div>`;
+  // Экран перерисовывается сам (раз в минуту, после синхронизации), поэтому помним, что ручное расписание раскрыто
+  const manual = view.querySelector('details.manual');
+  if (manual) manual.addEventListener('toggle', () => { ui.manualOpen = manual.open; });
   view.querySelectorAll('.tt-slot').forEach(b => b.addEventListener('click', () => openSchoolCell(+b.dataset.w, +b.dataset.l)));
   view.querySelectorAll('.tt-auto[data-slot]').forEach(b => b.addEventListener('click', () => {
     const w = Store.get('schoolWeeks', b.dataset.week);
