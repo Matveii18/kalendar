@@ -117,27 +117,31 @@ function customOption(p) {
     label: `${p.subject || ''} ${teachers.join('/')} ${p.room || ''}`.replace(/\s+/g, ' ').trim() };
 }
 
-// Какой урок у меня обычно в это время: самый частый выбор в тот же день недели
-// на пересекающихся уроках в другие недели, иначе по ручному расписанию
+// Какой урок у меня обычно в это время: сначала по ручному расписанию, иначе самый частый выбор
+// в тот же день недели на пересекающихся уроках в другие недели (замены учителя не в счёт)
 function usualLesson(slot, exceptMonday) {
-  const counts = new Map();
+  const m = Store.all('school').find(x => x.weekday === slot.day && slot.periods.includes(x.lesson));
+  if (m && Store.name('subjects', m.subjectId)) {
+    return { subject: Store.name('subjects', m.subjectId), teachers: (m.teacherIds || []).map(id => Store.name('teachers', id)).filter(Boolean), room: m.room || '' };
+  }
+  const subj = new Map(), full = new Map();
   for (const w of Store.all('schoolWeeks')) {
     if (w.monday === exceptMonday) continue;
     for (const sl of buildSlots(w.lessons || [])) {
       if (sl.day !== slot.day || !sl.periods.some(x => slot.periods.includes(x)) || sl.periods.length > 4) continue;
       const p = resolvePick(sl);
       if (!p || p === '-' || !p.subject) continue;
-      const c = counts.get(p.subject) || { opt: p, n: 0, monday: '' };
-      c.n++;
-      if (w.monday > c.monday) { c.monday = w.monday; c.opt = p; } // учитель и кабинет — с самой свежей недели
-      counts.set(p.subject, c);
+      subj.set(p.subject, (subj.get(p.subject) || 0) + 1);
+      if (p.changed || p.custom) continue; // учитель на замене — не мой обычный
+      const c = full.get(p.label) || { opt: p, n: 0 };
+      c.n++; full.set(p.label, c);
     }
   }
-  const best = [...counts.values()].sort((a, b) => (b.n - a.n) || b.monday.localeCompare(a.monday))[0];
-  if (best) return { subject: best.opt.subject, teachers: best.opt.teachers || [], room: best.opt.room || '' };
-  const m = Store.all('school').find(x => x.weekday === slot.day && slot.periods.includes(x.lesson));
-  if (m) return { subject: Store.name('subjects', m.subjectId) || '', teachers: (m.teacherIds || []).map(id => Store.name('teachers', id)).filter(Boolean), room: m.room || '' };
-  return null;
+  const best = [...subj.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (!best) return null;
+  const opt = [...full.values()].filter(c => c.opt.subject === best[0]).sort((a, b) => b.n - a.n)[0];
+  return opt ? { subject: opt.opt.subject, teachers: opt.opt.teachers || [], room: opt.opt.room || '' }
+    : { subject: best[0], teachers: [], room: '' };
 }
 
 // Выбранный вариант; если отменены все варианты, показываем отмену, а не просьбу выбрать группу
