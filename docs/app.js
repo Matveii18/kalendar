@@ -661,7 +661,7 @@ function renderSchool() {
   view.querySelectorAll('.tt-auto[data-slot]').forEach(b => b.addEventListener('click', () => {
     const w = Store.get('schoolWeeks', b.dataset.week);
     const slot = w && buildSlots(w.lessons).find(s => s.key === b.dataset.slot);
-    if (slot) openGroupPicker(slot);
+    if (slot) openGroupPicker(slot, w);
   }));
 }
 
@@ -699,31 +699,59 @@ function autoWeekTable(w) {
     <div class="tt" style="grid-template-columns:52px repeat(${days.length}, minmax(0, 1fr));grid-template-rows:${rowSizes.join(' ')}">${cells}</div>`;
 }
 
-function openGroupPicker(slot) {
+function openGroupPicker(slot, week) {
   const t = slotTime(slot);
   const current = Store.all('groupPicks').find(p => p.key === slot.pickKey);
   const resolved = resolvePick(slot);
   if (slot.options.length < 2) { toast('В это время урок без групп'); return; }
+  const usual = usualLesson(slot, week && week.monday);
+  const isCustom = resolved && resolved !== '-' && resolved.custom;
+  const desc = o => [o.subject, (o.teachers || []).join('/'), o.room].filter(Boolean).map(esc).join(' · ');
+  const usualOn = usual && isCustom && resolved.subject === usual.subject;
   openSheet(`
     <div class="sheet-head"><span class="dot" style="background:${TYPES.school.color}"></span>
       <h3>${WD_LONG[slot.day]}, ${t.label} урок (${t.start}–${t.end})</h3></div>
-    <p class="hint">Какой урок у тебя? Выбор запомнится и для следующих недель.</p>
+    <p class="hint">Какой урок у тебя? Выбор запомнится и для следующих недель. Сайт показывает максимум 4 группы: если твоей нет, возьми урок по расписанию или впиши вручную.</p>
     <div class="stack">
-      ${slot.options.map((o, i) => `<button class="${resolved && resolved !== '-' && resolved.label === o.label ? 'primary' : 'ghost'}" data-opt="${i}">${esc(o.subject)} · ${esc(o.teachers.join('/'))} · ${esc(o.room)}${o.cancelled ? ' (отменён)' : o.changed ? ' (замена)' : ''}</button>`).join('')}
+      ${slot.options.map((o, i) => `<button class="${resolved && resolved !== '-' && !resolved.custom && resolved.label === o.label ? 'primary' : 'ghost'}" data-opt="${i}">${desc(o)}${o.cancelled ? ' (отменён)' : o.changed ? ' (замена)' : ''}</button>`).join('')}
       <button class="${resolved === '-' ? 'primary' : 'ghost'}" data-opt="-">У меня в это время нет урока</button>
+      ${usual ? `<button class="${usualOn ? 'primary' : 'ghost'}" data-opt="usual">По расписанию: ${desc(usual)}</button>` : ''}
+      <button class="${isCustom && !usualOn ? 'primary' : 'ghost'}" data-opt="manual">${isCustom && !usualOn ? `Вручную: ${desc(resolved)}` : 'Ввести вручную'}</button>
       ${current ? `<button class="danger" data-opt="reset">Сбросить выбор</button>` : ''}
-    </div>`, s => {
+    </div>
+    <form class="entry-form" id="manualForm" hidden>
+      ${field('Предмет', `<input name="subject" list="pickSubjects" value="${esc(isCustom ? resolved.subject : '')}" required>`)}
+      ${field('Учитель', `<input name="teacher" list="pickTeachers" value="${esc(isCustom ? resolved.teachers.join('/') : '')}">`)}
+      ${field('Кабинет', `<input name="room" value="${esc(isCustom ? resolved.room : '')}">`)}
+      <datalist id="pickSubjects">${Store.all('subjects').map(x => `<option value="${esc(x.name)}">`).join('')}</datalist>
+      <datalist id="pickTeachers">${Store.all('teachers').map(x => `<option value="${esc(x.name)}">`).join('')}</datalist>
+      <div class="actions"><span class="grow"></span><button type="submit" class="primary">Сохранить</button></div>
+    </form>`, s => {
+    const save = v => {
+      Store.upsert('groupPicks', Object.assign(current || {}, { key: slot.pickKey, slot: slot.key }, v));
+      closeSheet(); render();
+    };
+    const custom = o => save({ choice: 'custom', subject: o.subject, teachers: o.teachers, room: o.room });
+    const form = s.querySelector('#manualForm');
+    form.addEventListener('submit', ev => {
+      ev.preventDefault();
+      const v = formValues(form);
+      const subject = (v.subject || '').trim();
+      if (!subject) { toast('Впиши предмет'); return; }
+      custom({ subject, teachers: (v.teacher || '').split('/').map(x => x.trim()).filter(Boolean), room: (v.room || '').trim() });
+    });
     s.querySelectorAll('[data-opt]').forEach(b => b.addEventListener('click', () => {
       const v = b.dataset.opt;
-      if (v === 'reset') Store.remove('groupPicks', current.id);
-      else {
-        const opt = v === '-' ? null : slot.options[+v];
-        Store.upsert('groupPicks', Object.assign(current || {}, {
-          key: slot.pickKey, slot: slot.key,
-          choice: opt ? opt.label : '-', subject: opt ? opt.subject : null, room: opt ? opt.room : null,
-        }));
+      if (v === 'manual') { form.hidden = false; form.querySelector('input').focus(); return; }
+      if (v === 'reset') { Store.remove('groupPicks', current.id); closeSheet(); render(); return; }
+      if (v === 'usual') {
+        const same = slot.options.find(o => o.subject === usual.subject);
+        if (same) save({ choice: same.label, subject: same.subject, room: same.room, teachers: null });
+        else custom(usual);
+        return;
       }
-      closeSheet(); render();
+      const opt = v === '-' ? null : slot.options[+v];
+      save({ choice: opt ? opt.label : '-', subject: opt ? opt.subject : null, room: opt ? opt.room : null, teachers: null });
     }));
   });
 }

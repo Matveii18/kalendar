@@ -104,7 +104,39 @@ function resolvePick(slot) {
       || slot.options.find(o => o.subject === p.subject && o.room === p.room)
       || slot.options.find(o => o.subject === p.subject);
     if (opt) return opt;
+    // Своего урока нет среди вариантов (сайт показывает максимум 4 группы): берём введённый вручную
+    if (p.choice === 'custom' && (exact === p || p.slot === slot.key)) return customOption(p);
   }
+  return null;
+}
+
+// Урок, введённый вручную или взятый из обычного расписания
+function customOption(p) {
+  const teachers = (p.teachers || []).filter(Boolean);
+  return { subject: p.subject || 'Урок', teachers, room: p.room || '', custom: true,
+    label: `${p.subject || ''} ${teachers.join('/')} ${p.room || ''}`.replace(/\s+/g, ' ').trim() };
+}
+
+// Какой урок у меня обычно в это время: самый частый выбор в тот же день недели
+// на пересекающихся уроках в другие недели, иначе по ручному расписанию
+function usualLesson(slot, exceptMonday) {
+  const counts = new Map();
+  for (const w of Store.all('schoolWeeks')) {
+    if (w.monday === exceptMonday) continue;
+    for (const sl of buildSlots(w.lessons || [])) {
+      if (sl.day !== slot.day || !sl.periods.some(x => slot.periods.includes(x)) || sl.periods.length > 4) continue;
+      const p = resolvePick(sl);
+      if (!p || p === '-' || !p.subject) continue;
+      const c = counts.get(p.subject) || { opt: p, n: 0, monday: '' };
+      c.n++;
+      if (w.monday > c.monday) { c.monday = w.monday; c.opt = p; } // учитель и кабинет — с самой свежей недели
+      counts.set(p.subject, c);
+    }
+  }
+  const best = [...counts.values()].sort((a, b) => (b.n - a.n) || b.monday.localeCompare(a.monday))[0];
+  if (best) return { subject: best.opt.subject, teachers: best.opt.teachers || [], room: best.opt.room || '' };
+  const m = Store.all('school').find(x => x.weekday === slot.day && slot.periods.includes(x.lesson));
+  if (m) return { subject: Store.name('subjects', m.subjectId) || '', teachers: (m.teacherIds || []).map(id => Store.name('teachers', id)).filter(Boolean), room: m.room || '' };
   return null;
 }
 
