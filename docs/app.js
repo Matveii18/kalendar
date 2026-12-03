@@ -156,7 +156,7 @@ function itemRow(it) {
     ? `<span class="check ${it.done ? 'on' : ''}" data-check="${esc(it.key)}" role="checkbox" aria-checked="${!!it.done}"></span>` : '';
   const time = it.allDay
     ? `<div class="time"><span class="tag">${it.type === 'hw' ? 'сдать' : it.type === 'test' ? 'контрольная' : TYPES[it.type].label.toLowerCase()}</span></div>`
-    : `<div class="time"><b>${it.start}${it.end ? `<span class="to">–${it.end}</span>` : ''}</b>${it.alt ? `<small>${esc(it.alt)}</small>` : ''}</div>`;
+    : timeCell(it);
   const warn = it.conflicts && it.conflicts.length
     ? `<div class="warn">⚠ Накладка с уроками: ${it.conflicts.map(c => esc(c.title)).join(', ')}</div>` : '';
   const late = it.overdue ? `<div class="warn">Просрочено</div>`
@@ -169,6 +169,14 @@ function itemRow(it) {
     <div class="body"><div class="t">${esc(it.title)}</div>${it.sub ? `<div class="s">${esc(it.sub)}</div>` : ''}${warn}${late}${cancelled}</div>
     ${time}
   </div>`;
+}
+
+// Время записи: сверху жирным по Германии, снизу серым то же время по Украине
+function timeCell(it) {
+  const ua = hm => (it.ymd ? convertTime(it.ymd, hm, 'DE', 'UA').hm : hm);
+  const de = `${it.start}${it.end ? `–${it.end}` : ''}`;
+  const uaRange = it.ymd ? `${ua(it.start)}${it.end ? `–${ua(it.end)}` : ''}` : '';
+  return `<div class="time"><b>${de}</b>${uaRange ? `<small>${uaRange} по Украине</small>` : ''}</div>`;
 }
 
 function bindList(root) {
@@ -426,7 +434,9 @@ function syncFormVisibility(type, form) {
       const other = v.tz === 'UA' ? 'DE' : 'UA';
       const t = convertTime(v.date, v.time, v.tz, other);
       const dayNote = t.ymd !== v.date ? ` (${fmtShort(t.ymd)})` : '';
-      box.innerHTML = `${v.time} ${v.tz === 'UA' ? 'по Украине' : 'по Германии'} = <b>${t.hm}</b> ${other === 'DE' ? 'по Германии' : 'по Украине'}${dayNote}`;
+      box.innerHTML = v.tz === 'UA'
+        ? `${v.time} по Украине = <b>${t.hm}</b> по Германии${dayNote}`
+        : `<b>${v.time}</b> по Германии = ${t.hm} по Украине${dayNote}`;
     } else box.textContent = '';
   }
   if (type === 'tutor') {
